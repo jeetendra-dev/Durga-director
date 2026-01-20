@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Director Tracker</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0f172a; font-family: 'Segoe UI', system-ui, sans-serif; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #d4af37; border-radius: 4px; }
+        input, select, textarea { outline: none; }
+        input::placeholder, textarea::placeholder { color: #64748b; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+const { useState, useEffect } = React;
+
+// ============================================================
+// DIRECTOR TRACKER - WITH ADMIN PANEL & GOOGLE SHEETS SYNC
+// ============================================================
+
+const App = () => {
+  // AUTH STATE
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [showLogin, setShowLogin] = useState(true);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
+  
+  // SECRET PASSWORDS - Only you and I know
+  const ADMIN_PASSWORD = 'Empire15000';
+  const USER_PASSWORD = 'Director2032';
+  
+  // SETTINGS STATE
+  const [settings, setSettings] = useState(() => {
+    const saved = localStorage.getItem('directorSettings');
+    return saved ? JSON.parse(saved) : {
+      directorName: 'Director',
+      companyName: 'My Company',
+      googleScriptUrl: '',
+      teamMembers: ['Rahul', 'Sneha', 'Vikram', 'Anita', 'Deepak'],
+      greetingChannels: ['Email', 'WhatsApp', 'LinkedIn'],
+    };
+  });
+  
+  // APP STATE
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [syncStatus, setSyncStatus] = useState('');
+  
+  // DATA STATE
+  const [meetings, setMeetings] = useState(() => {
+    const saved = localStorage.getItem('directorMeetings');
+    return saved ? JSON.parse(saved) : [
+      { id: 1, date: '2026-01-19', time: '10:00', client: 'Rajesh Kumar', company: 'TechVision Pvt Ltd', type: 'Client Meeting', channel: 'In-Person', priority: 'High', status: 'scheduled', notes: 'Discuss Q1 partnership', followUp: 'Send proposal by Friday', greetingSent: false },
+      { id: 2, date: '2026-01-19', time: '14:00', client: 'Priya Sharma', company: 'GlobalTech Solutions', type: 'Sales Call', channel: 'LinkedIn', priority: 'High', status: 'scheduled', notes: 'Product demo scheduled', followUp: 'Prepare demo deck', greetingSent: false },
+      { id: 3, date: '2026-01-18', time: '11:30', client: 'Amit Patel', company: 'InnovateCorp', type: 'Follow-up', channel: 'WhatsApp', priority: 'Medium', status: 'completed', notes: 'Contract negotiation', followUp: 'Legal review pending', greetingSent: false },
+    ];
+  });
+
+  const [tasks, setTasks] = useState(() => {
+    const saved = localStorage.getItem('directorTasks');
+    return saved ? JSON.parse(saved) : [
+      { id: 1, title: 'Prepare Q1 Strategy Presentation', description: 'Create comprehensive Q1 presentation', assignedTo: 'Unassigned', priority: 'High', status: 'pending', dueDate: '2026-01-21', createdBy: 'Director' },
+      { id: 2, title: 'Review Marketing Budget', description: 'Analyze and optimize marketing spend', assignedTo: 'Rahul', priority: 'Medium', status: 'in-progress', dueDate: '2026-01-20', createdBy: 'Director' },
+      { id: 3, title: 'Client Database Update', description: 'Update all client contact information', assignedTo: 'Sneha', priority: 'Low', status: 'completed', dueDate: '2026-01-18', createdBy: 'Director' },
+    ];
+  });
+
+  const [infoRequests, setInfoRequests] = useState(() => {
+    const saved = localStorage.getItem('directorInfoRequests');
+    return saved ? JSON.parse(saved) : [
+      { id: 1, person: 'Vikram Mehta', details: 'Need office address and direct phone number', urgency: 'Urgent', status: 'pending', response: '' },
+    ];
+  });
+
+  // MODALS
+  const [showAddMeeting, setShowAddMeeting] = useState(false);
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [showInfoRequest, setShowInfoRequest] = useState(false);
+  
+  const [newMeeting, setNewMeeting] = useState({ date: '', time: '', client: '', company: '', type: 'Client Meeting', channel: 'In-Person', priority: 'High', notes: '', followUp: '' });
+  const [newTask, setNewTask] = useState({ title: '', description: '', assignedTo: '', priority: 'Medium', dueDate: '' });
+  const [newInfoRequest, setNewInfoRequest] = useState({ person: '', details: '', urgency: 'Normal' });
+
+  // EFFECTS
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => { localStorage.setItem('directorSettings', JSON.stringify(settings)); }, [settings]);
+  useEffect(() => { localStorage.setItem('directorMeetings', JSON.stringify(meetings)); }, [meetings]);
+  useEffect(() => { localStorage.setItem('directorTasks', JSON.stringify(tasks)); }, [tasks]);
+  useEffect(() => { localStorage.setItem('directorInfoRequests', JSON.stringify(infoRequests)); }, [infoRequests]);
+
+  // LOGIN HANDLER
+  const handleLogin = () => {
+    if (loginPassword === ADMIN_PASSWORD) {
+      setIsLoggedIn(true);
+      setIsAdmin(true);
+      setShowLogin(false);
+      setLoginError('');
+    } else if (loginPassword === USER_PASSWORD) {
+      setIsLoggedIn(true);
+      setIsAdmin(false);
+      setShowLogin(false);
+      setLoginError('');
+    } else {
+      setLoginError('Invalid password');
+    }
+  };
+
+  const handleLogout = () => {
+    setIsLoggedIn(false);
+    setIsAdmin(false);
+    setShowLogin(true);
+    setLoginPassword('');
+    setShowAdminPanel(false);
+  };
+
+  // GOOGLE SHEETS SYNC
+  const syncToGoogleSheets = async (action, data) => {
+    if (!settings.googleScriptUrl) {
+      setSyncStatus('⚠️ Google Script URL not set');
+      setTimeout(() => setSyncStatus(''), 3000);
+      return null;
+    }
+    
+    setSyncStatus('Syncing...');
+    
+    try {
+      await fetch(settings.googleScriptUrl, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, data, timestamp: new Date().toISOString() })
+      });
+      
+      setSyncStatus('✅ Synced');
+      setTimeout(() => setSyncStatus(''), 3000);
+      return true;
+    } catch (error) {
+      setSyncStatus('❌ Sync failed');
+      setTimeout(() => setSyncStatus(''), 3000);
+      return false;
+    }
+  };
+
+  // CALCULATIONS
+  const today = new Date().toISOString().split('T')[0];
+  const todayMeetings = meetings.filter(m => m.date === today);
+  const completedToday = todayMeetings.filter(m => m.status === 'completed').length;
+  const pendingGreetings = meetings.filter(m => m.status === 'completed' && !m.greetingSent);
+  const pendingTasks = tasks.filter(t => t.status === 'pending').length;
+  const inProgressTasks = tasks.filter(t => t.status === 'in-progress').length;
+  const pendingInfoRequests = infoRequests.filter(r => r.status === 'pending').length;
+
+  // HANDLERS
+  const addMeeting = () => {
+    if (newMeeting.client && newMeeting.date) {
+      const meeting = { ...newMeeting, id: Date.now(), status: 'scheduled', greetingSent: false };
+      setMeetings([...meetings, meeting]);
+      syncToGoogleSheets('addMeeting', meeting);
+      setNewMeeting({ date: '', time: '', client: '', company: '', type: 'Client Meeting', channel: 'In-Person', priority: 'High', notes: '', followUp: '' });
+      setShowAddMeeting(false);
+    }
+  };
+
+  const addTask = () => {
+    if (newTask.title) {
+      const task = { ...newTask, id: Date.now(), status: 'pending', createdBy: 'Director' };
+      setTasks([...tasks, task]);
+      syncToGoogleSheets('addTask', task);
+      setNewTask({ title: '', description: '', assignedTo: '', priority: 'Medium', dueDate: '' });
+      setShowAddTask(false);
+    }
+  };
+
+  const addInfoReq = () => {
+    if (newInfoRequest.person && newInfoRequest.details) {
+      const request = { ...newInfoRequest, id: Date.now(), status: 'pending', response: '' };
+      setInfoRequests([...infoRequests, request]);
+      syncToGoogleSheets('addInfoRequest', request);
+      setNewInfoRequest({ person: '', details: '', urgency: 'Normal' });
+      setShowInfoRequest(false);
+    }
+  };
+
+  const completeMeeting = (id) => {
+    const updated = meetings.map(m => m.id === id ? {...m, status: 'completed'} : m);
+    setMeetings(updated);
+    syncToGoogleSheets('completeMeeting', { id });
+  };
+
+  const markGreetingSent = (id) => {
+    const updated = meetings.map(m => m.id === id ? {...m, greetingSent: true} : m);
+    setMeetings(updated);
+    syncToGoogleSheets('markGreetingSent', { id });
+  };
+
+  const updateTaskStatus = (id, status) => {
+    const updated = tasks.map(t => t.id === id ? {...t, status} : t);
+    setTasks(updated);
+    syncToGoogleSheets('updateTaskStatus', { id, status });
+  };
+
+  const resolveInfo = (id) => {
+    const updated = infoRequests.map(r => r.id === id ? {...r, status: 'resolved'} : r);
+    setInfoRequests(updated);
+    syncToGoogleSheets('resolveInfoRequest', { id });
+  };
+
+  const deleteMeeting = (id) => {
+    if (confirm('Delete this meeting?')) {
+      setMeetings(meetings.filter(m => m.id !== id));
+      syncToGoogleSheets('deleteMeeting', { id });
+    }
+  };
+
+  const deleteTask = (id) => {
+    if (confirm('Delete this task?')) {
+      setTasks(tasks.filter(t => t.id !== id));
+      syncToGoogleSheets('deleteTask', { id });
+    }
+  };
+
+  const getPriorityColor = (priority) => {
+    const colors = { High: '#ef4444', Medium: '#eab308', Low: '#22c55e' };
+    return colors[priority] || '#888';
+  };
+
+  const getStatusColor = (status) => {
+    const colors = { scheduled: '#60a5fa', completed: '#22c55e', cancelled: '#ef4444', pending: '#f97316', 'in-progress': '#eab308' };
+    return colors[status] || '#888';
+  };
+
+  // STYLES
+  const styles = {
+    input: {
+      width: '100%',
+      padding: '12px 15px',
+      background: 'rgba(15, 23, 42, 0.8)',
+      border: '1px solid rgba(148, 163, 184, 0.2)',
+      borderRadius: '8px',
+      color: '#e2e8f0',
+      fontSize: '14px',
+      marginTop: '8px',
+      boxSizing: 'border-box',
+    },
+    card: {
+      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.8) 0%, rgba(15, 23, 42, 0.9) 100%)',
+      border: '1px solid rgba(148, 163, 184, 0.1)',
+      borderRadius: '16px',
+      padding: '24px',
+    },
+    modal: {
+      position: 'fixed',
+      top: 0, left: 0, right: 0, bottom: 0,
+      background: 'rgba(0, 0, 0, 0.85)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 1000,
+    },
+    modalContent: {
+      background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+      borderRadius: '16px',
+      padding: '30px',
+      width: '500px',
+      maxHeight: '90vh',
+      overflowY: 'auto',
+      border: '1px solid rgba(148, 163, 184, 0.2)',
+    },
+    button: {
+      padding: '12px 24px',
+      background: 'linear-gradient(135deg, #d4af37 0%, #b8960b 100%)',
+      border: 'none',
+      borderRadius: '8px',
+      color: '#000',
+      fontSize: '14px',
+      fontWeight: '600',
+      cursor: 'pointer',
+    },
+  };
+
+  // LOGIN SCREEN
+  if (showLogin) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%)',
+      }}>
+        <div style={{
+          background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%)',
+          border: '2px solid rgba(212, 175, 55, 0.3)',
+          borderRadius: '24px',
+          padding: '50px',
+          width: '400px',
+          textAlign: 'center',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+        }}>
+          <div style={{ fontSize: '60px', marginBottom: '20px' }}>📊</div>
+          <h1 style={{ 
+            margin: '0 0 10px', 
+            fontSize: '28px',
+            fontWeight: '700',
+            background: 'linear-gradient(90deg, #d4af37 0%, #f4e4a6 50%, #d4af37 100%)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+          }}>
+            Director Tracker
+          </h1>
+          <p style={{ color: '#64748b', margin: '0 0 35px', fontSize: '14px' }}>Meetings • Tasks • Team Coordination</p>
+          
+          <div>
+            <input
+              type="password"
+              placeholder="Enter Password"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleLogin()}
+              style={{
+                ...styles.input,
+                marginTop: 0,
+                padding: '16px 20px',
+                fontSize: '16px',
+                textAlign: 'center',
+                background: 'rgba(0, 0, 0, 0.4)',
+                border: '2px solid rgba(212, 175, 55, 0.2)',
+              }}
+            />
+            {loginError && <p style={{ color: '#ef4444', margin: '12px 0 0', fontSize: '14px' }}>{loginError}</p>}
+            <button onClick={handleLogin} style={{
+              ...styles.button,
+              width: '100%',
+              marginTop: '20px',
+              padding: '16px',
+              fontSize: '16px',
+            }}>
+              🔓 LOGIN
+            </button>
+          </div>
+          
+          <p style={{ marginTop: '40px', color: '#334155', fontSize: '11px' }}>
+            Authorized access only
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // ADMIN PANEL
+  const AdminPanel = () => (
+    <div style={styles.modal} onClick={() => setShowAdminPanel(false)}>
+      <div style={{ ...styles.modalContent, width: '550px' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px' }}>
+          <h2 style={{ margin: 0, color: '#d4af37', fontSize: '20px' }}>⚙️ ADMIN SETTINGS</h2>
+          <button onClick={() => setShowAdminPanel(false)} style={{ background: 'none', border: 'none', color: '#64748b', fontSize: '28px', cursor: 'pointer', lineHeight: 1 }}>×</button>
+        </div>
+
+        {/* Google Script URL */}
+        <div style={{ background: 'rgba(212, 175, 55, 0.1)', border: '2px solid rgba(212, 175, 55, 0.3)', borderRadius: '12px', padding: '20px', marginBottom: '25px' }}>
+          <h3 style={{ margin: '0 0 12px', color: '#d4af37', fontSize: '15px' }}>🔗 GOOGLE SHEETS INTEGRATION</h3>
+          <p style={{ color: '#94a3b8', fontSize: '12px', margin: '0 0 15px', lineHeight: 1.5 }}>
+            Paste your Google Apps Script Web App URL to sync all data with Google Sheets in real-time.
+          </p>
+          <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px', letterSpacing: '0.5px' }}>WEB APP URL</label>
+          <input
+            type="text"
+            value={settings.googleScriptUrl}
+            onChange={(e) => setSettings({...settings, googleScriptUrl: e.target.value})}
+            placeholder="https://script.google.com/macros/s/xxxxx/exec"
+            style={{ ...styles.input, marginTop: 0, background: 'rgba(0,0,0,0.4)' }}
+          />
+          <div style={{ display: 'flex', gap: '10px', marginTop: '15px' }}>
+            <button 
+              onClick={() => syncToGoogleSheets('test', { message: 'Connection test' })}
+              style={{ flex: 1, padding: '10px', background: '#22c55e', border: 'none', borderRadius: '8px', color: '#fff', fontWeight: '600', cursor: 'pointer', fontSize: '12px' }}
+            >
+              🔄 Test Connection
+            </button>
+            <button 
+              onClick={() => syncToGoogleSheets('syncAll', { meetings, tasks, infoRequests })}
+              style={{ flex: 1, padding: '10px', background: '#60a5fa', border: 'none', borderRadius: '8px', color: '#fff', fontWeight: '600', cursor: 'pointer', fontSize: '12px' }}
+            >
+              📤 Sync All Data
+            </button>
+          </div>
+          {syncStatus && <p style={{ margin: '12px 0 0', color: syncStatus.includes('✅') ? '#22c55e' : syncStatus.includes('❌') ? '#ef4444' : '#eab308', fontSize: '13px', fontWeight: '500' }}>{syncStatus}</p>}
+        </div>
+
+        {/* Company Settings */}
+        <div style={{ marginBottom: '25px' }}>
+          <h3 style={{ margin: '0 0 15px', color: '#60a5fa', fontSize: '14px' }}>🏢 COMPANY SETTINGS</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+            <div>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>DIRECTOR NAME</label>
+              <input type="text" value={settings.directorName} onChange={(e) => setSettings({...settings, directorName: e.target.value})} style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+            <div>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>COMPANY NAME</label>
+              <input type="text" value={settings.companyName} onChange={(e) => setSettings({...settings, companyName: e.target.value})} style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+          </div>
+        </div>
+
+        {/* Team Members */}
+        <div style={{ marginBottom: '25px' }}>
+          <h3 style={{ margin: '0 0 15px', color: '#a78bfa', fontSize: '14px' }}>👥 TEAM MEMBERS</h3>
+          <p style={{ color: '#64748b', fontSize: '11px', margin: '0 0 8px' }}>Comma separated names:</p>
+          <input
+            type="text"
+            value={settings.teamMembers.join(', ')}
+            onChange={(e) => setSettings({...settings, teamMembers: e.target.value.split(',').map(s => s.trim()).filter(s => s)})}
+            placeholder="Rahul, Sneha, Vikram, Anita, Deepak"
+            style={{ ...styles.input, marginTop: 0 }}
+          />
+        </div>
+
+        {/* Greeting Channels */}
+        <div style={{ marginBottom: '25px' }}>
+          <h3 style={{ margin: '0 0 15px', color: '#22c55e', fontSize: '14px' }}>✉️ GREETING CHANNELS</h3>
+          <p style={{ color: '#64748b', fontSize: '11px', margin: '0 0 8px' }}>Comma separated channels:</p>
+          <input
+            type="text"
+            value={settings.greetingChannels.join(', ')}
+            onChange={(e) => setSettings({...settings, greetingChannels: e.target.value.split(',').map(s => s.trim()).filter(s => s)})}
+            placeholder="Email, WhatsApp, LinkedIn"
+            style={{ ...styles.input, marginTop: 0 }}
+          />
+        </div>
+
+        {/* Export/Reset */}
+        <div style={{ display: 'flex', gap: '15px' }}>
+          <button 
+            onClick={() => {
+              const data = { settings, meetings, tasks, infoRequests };
+              const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'director-backup-' + new Date().toISOString().split('T')[0] + '.json';
+              a.click();
+            }}
+            style={{ flex: 1, padding: '14px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#e2e8f0', cursor: 'pointer', fontSize: '13px' }}
+          >
+            💾 Export Backup
+          </button>
+          <button 
+            onClick={() => {
+              if (confirm('This will clear ALL data. Are you sure?')) {
+                localStorage.clear();
+                window.location.reload();
+              }
+            }}
+            style={{ flex: 1, padding: '14px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '8px', color: '#ef4444', cursor: 'pointer', fontSize: '13px' }}
+          >
+            🗑️ Reset All Data
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // MAIN APP
+  return (
+    <div style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)', color: '#e2e8f0' }}>
+      {/* HEADER */}
+      <header style={{ 
+        background: 'linear-gradient(90deg, rgba(212, 175, 55, 0.1) 0%, rgba(212, 175, 55, 0.05) 50%, rgba(212, 175, 55, 0.1) 100%)', 
+        borderBottom: '1px solid rgba(212, 175, 55, 0.3)', 
+        padding: '16px 30px' 
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <div style={{ fontSize: '11px', color: '#d4af37', letterSpacing: '2px', marginBottom: '4px' }}>
+              {currentTime.getHours() < 12 ? 'GOOD MORNING' : currentTime.getHours() < 17 ? 'GOOD AFTERNOON' : 'GOOD EVENING'}, {settings.directorName.toUpperCase()}
+            </div>
+            <h1 style={{ margin: 0, fontSize: '26px', fontWeight: '700', color: '#d4af37' }}>
+              📊 Director Tracker
+            </h1>
+          </div>
+          
+          {/* Stats */}
+          <div style={{ display: 'flex', gap: '20px' }}>
+            <div style={{ textAlign: 'center', padding: '10px 20px', background: 'rgba(0,0,0,0.3)', borderRadius: '10px' }}>
+              <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#60a5fa' }}>{todayMeetings.length}</div>
+              <div style={{ fontSize: '10px', color: '#64748b' }}>TODAY</div>
+            </div>
+            <div style={{ textAlign: 'center', padding: '10px 20px', background: 'rgba(0,0,0,0.3)', borderRadius: '10px' }}>
+              <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#22c55e' }}>{completedToday}</div>
+              <div style={{ fontSize: '10px', color: '#64748b' }}>DONE</div>
+            </div>
+            <div style={{ textAlign: 'center', padding: '10px 20px', background: 'rgba(0,0,0,0.3)', borderRadius: '10px' }}>
+              <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#f97316' }}>{pendingGreetings.length}</div>
+              <div style={{ fontSize: '10px', color: '#64748b' }}>GREETINGS</div>
+            </div>
+          </div>
+
+          {/* Time & Buttons */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ fontSize: '28px', fontFamily: 'monospace', color: '#d4af37', fontWeight: 'bold' }}>
+                {currentTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+              </div>
+              <div style={{ fontSize: '11px', color: '#64748b' }}>
+                {currentTime.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {isAdmin && (
+                <button onClick={() => setShowAdminPanel(true)} style={{ padding: '10px 16px', background: 'rgba(212, 175, 55, 0.2)', border: '1px solid rgba(212, 175, 55, 0.4)', borderRadius: '8px', color: '#d4af37', fontSize: '12px', cursor: 'pointer', fontWeight: '500' }}>
+                  ⚙️ Admin
+                </button>
+              )}
+              <button onClick={handleLogout} style={{ padding: '10px 16px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '8px', color: '#ef4444', fontSize: '12px', cursor: 'pointer' }}>
+                🚪
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* NAV */}
+      <nav style={{ display: 'flex', padding: '0 30px', background: 'rgba(0,0,0,0.3)', borderBottom: '1px solid rgba(212, 175, 55, 0.1)' }}>
+        {[
+          { id: 'dashboard', label: '📊 Dashboard' },
+          { id: 'meetings', label: '🤝 Meetings' },
+          { id: 'tasks', label: '📋 Tasks' },
+          { id: 'team', label: '👥 Team' },
+        ].map(tab => (
+          <button 
+            key={tab.id} 
+            onClick={() => setActiveTab(tab.id)} 
+            style={{
+              padding: '14px 24px',
+              background: activeTab === tab.id ? 'linear-gradient(180deg, rgba(212, 175, 55, 0.15) 0%, transparent 100%)' : 'transparent',
+              border: 'none',
+              borderBottom: activeTab === tab.id ? '2px solid #d4af37' : '2px solid transparent',
+              color: activeTab === tab.id ? '#d4af37' : '#64748b',
+              cursor: 'pointer',
+              fontSize: '13px',
+              fontWeight: activeTab === tab.id ? '600' : '400',
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* MAIN CONTENT */}
+      <main style={{ padding: '25px 30px' }}>
+        
+        {/* DASHBOARD */}
+        {activeTab === 'dashboard' && (
+          <div>
+            {/* Stats Cards */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '20px', marginBottom: '25px' }}>
+              {[
+                { label: 'Meetings Today', value: todayMeetings.length, color: '#60a5fa', icon: '🤝' },
+                { label: 'Pending Tasks', value: pendingTasks, color: '#f97316', icon: '📋' },
+                { label: 'In Progress', value: inProgressTasks, color: '#eab308', icon: '⏳' },
+                { label: 'Info Requests', value: pendingInfoRequests, color: '#a78bfa', icon: '🔍' },
+              ].map((stat, i) => (
+                <div key={i} style={{ ...styles.card, textAlign: 'center' }}>
+                  <div style={{ fontSize: '28px', marginBottom: '8px' }}>{stat.icon}</div>
+                  <div style={{ fontSize: '32px', fontWeight: 'bold', color: stat.color }}>{stat.value}</div>
+                  <div style={{ fontSize: '11px', color: '#64748b', marginTop: '5px', letterSpacing: '0.5px' }}>{stat.label.toUpperCase()}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Two Column Layout */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '25px' }}>
+              {/* Pending Greetings */}
+              <div style={{ ...styles.card, borderLeft: '4px solid #f97316' }}>
+                <h3 style={{ margin: '0 0 20px', color: '#f97316', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  ✉️ PENDING GREETINGS
+                  <span style={{ background: 'rgba(249, 115, 22, 0.2)', padding: '2px 10px', borderRadius: '12px', fontSize: '12px' }}>{pendingGreetings.length}</span>
+                </h3>
+                {pendingGreetings.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '30px', color: '#22c55e' }}>
+                    <div style={{ fontSize: '40px', marginBottom: '10px' }}>🎉</div>
+                    <p style={{ margin: 0 }}>All greetings sent!</p>
+                  </div>
+                ) : (
+                  pendingGreetings.slice(0, 5).map(m => (
+                    <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 15px', background: 'rgba(249, 115, 22, 0.08)', borderRadius: '10px', marginBottom: '10px' }}>
+                      <div>
+                        <div style={{ fontWeight: '600', color: '#e2e8f0' }}>{m.client}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b' }}>{m.company} • {m.date}</div>
+                      </div>
+                      <button onClick={() => markGreetingSent(m.id)} style={{ padding: '8px 16px', background: '#22c55e', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>
+                        ✓ Sent
+                      </button>
+                    </div>
+                  ))
+                )}
+                <p style={{ margin: '15px 0 0', color: '#64748b', fontSize: '11px', textAlign: 'center' }}>
+                  Send via: {settings.greetingChannels.join(' • ')}
+                </p>
+              </div>
+
+              {/* Info Requests */}
+              <div style={{ ...styles.card, borderLeft: '4px solid #a78bfa' }}>
+                <h3 style={{ margin: '0 0 20px', color: '#a78bfa', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  🔍 INFO REQUESTS
+                  <span style={{ background: 'rgba(167, 139, 250, 0.2)', padding: '2px 10px', borderRadius: '12px', fontSize: '12px' }}>{pendingInfoRequests}</span>
+                </h3>
+                {infoRequests.filter(r => r.status === 'pending').length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '30px', color: '#22c55e' }}>
+                    <div style={{ fontSize: '40px', marginBottom: '10px' }}>👍</div>
+                    <p style={{ margin: 0 }}>No pending requests</p>
+                  </div>
+                ) : (
+                  infoRequests.filter(r => r.status === 'pending').map(r => (
+                    <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 15px', background: 'rgba(167, 139, 250, 0.08)', borderRadius: '10px', marginBottom: '10px' }}>
+                      <div>
+                        <div style={{ fontWeight: '600', color: '#a78bfa' }}>{r.person}</div>
+                        <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '3px' }}>{r.details}</div>
+                        <span style={{ fontSize: '10px', padding: '2px 8px', background: r.urgency === 'Urgent' ? 'rgba(239,68,68,0.2)' : 'rgba(100,116,139,0.2)', color: r.urgency === 'Urgent' ? '#ef4444' : '#94a3b8', borderRadius: '4px', marginTop: '5px', display: 'inline-block' }}>{r.urgency}</span>
+                      </div>
+                      <button onClick={() => resolveInfo(r.id)} style={{ padding: '8px 16px', background: '#22c55e', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>
+                        ✓ Done
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Today's Meetings */}
+            <div style={{ ...styles.card, marginTop: '25px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <h3 style={{ margin: 0, color: '#60a5fa', fontSize: '15px' }}>📅 TODAY'S MEETINGS</h3>
+                <button onClick={() => setShowAddMeeting(true)} style={{ ...styles.button, padding: '8px 16px', fontSize: '12px' }}>+ Add Meeting</button>
+              </div>
+              {todayMeetings.length === 0 ? (
+                <p style={{ color: '#64748b', textAlign: 'center', padding: '30px' }}>No meetings scheduled for today</p>
+              ) : (
+                todayMeetings.map(meeting => (
+                  <div key={meeting.id} style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px 20px',
+                    background: meeting.status === 'completed' ? 'rgba(34, 197, 94, 0.08)' : 'rgba(0, 0, 0, 0.2)',
+                    borderRadius: '12px', marginBottom: '12px',
+                    borderLeft: '4px solid ' + (meeting.status === 'completed' ? '#22c55e' : getPriorityColor(meeting.priority)),
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                      <div style={{ fontSize: '16px', fontFamily: 'monospace', color: '#d4af37', fontWeight: '600' }}>{meeting.time}</div>
+                      <div>
+                        <div style={{ fontWeight: '600', fontSize: '15px' }}>{meeting.client}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b' }}>{meeting.company} • {meeting.type} • {meeting.channel}</div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span style={{ padding: '4px 12px', borderRadius: '20px', fontSize: '11px', background: getPriorityColor(meeting.priority) + '22', color: getPriorityColor(meeting.priority) }}>{meeting.priority}</span>
+                      {meeting.status === 'scheduled' && (
+                        <button onClick={() => completeMeeting(meeting.id)} style={{ padding: '8px 16px', background: '#22c55e', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>✓ Complete</button>
+                      )}
+                      {meeting.status === 'completed' && (
+                        <span style={{ padding: '8px 16px', background: 'rgba(34, 197, 94, 0.2)', borderRadius: '6px', color: '#22c55e', fontSize: '11px' }}>✓ Done</span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* MEETINGS */}
+        {activeTab === 'meetings' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px' }}>
+              <h2 style={{ margin: 0, color: '#d4af37', fontSize: '22px' }}>🤝 All Meetings</h2>
+              <button onClick={() => setShowAddMeeting(true)} style={styles.button}>+ Add Meeting</button>
+            </div>
+
+            <div style={styles.card}>
+              {meetings.length === 0 ? (
+                <p style={{ color: '#64748b', textAlign: 'center', padding: '40px' }}>No meetings yet. Add your first meeting!</p>
+              ) : (
+                meetings.sort((a, b) => new Date(b.date) - new Date(a.date)).map(meeting => (
+                  <div key={meeting.id} style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '18px 20px',
+                    background: meeting.status === 'completed' ? 'rgba(34, 197, 94, 0.05)' : 'rgba(0, 0, 0, 0.2)',
+                    borderRadius: '12px', marginBottom: '12px',
+                    borderLeft: '4px solid ' + getStatusColor(meeting.status),
+                  }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
+                        <span style={{ fontWeight: '600', fontSize: '16px' }}>{meeting.client}</span>
+                        <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '10px', background: getPriorityColor(meeting.priority) + '22', color: getPriorityColor(meeting.priority) }}>{meeting.priority}</span>
+                        <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '10px', background: getStatusColor(meeting.status) + '22', color: getStatusColor(meeting.status) }}>{meeting.status}</span>
+                      </div>
+                      <div style={{ fontSize: '13px', color: '#94a3b8' }}>{meeting.company}</div>
+                      <div style={{ fontSize: '12px', color: '#64748b', marginTop: '5px' }}>
+                        📅 {meeting.date} • ⏰ {meeting.time} • {meeting.type} • {meeting.channel}
+                      </div>
+                      {meeting.notes && <div style={{ fontSize: '12px', color: '#64748b', marginTop: '5px' }}>📝 {meeting.notes}</div>}
+                      {meeting.followUp && <div style={{ fontSize: '12px', color: '#eab308', marginTop: '5px' }}>➡️ {meeting.followUp}</div>}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      {meeting.status === 'scheduled' && (
+                        <button onClick={() => completeMeeting(meeting.id)} style={{ padding: '8px 14px', background: '#22c55e', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>✓ Complete</button>
+                      )}
+                      {meeting.status === 'completed' && !meeting.greetingSent && (
+                        <button onClick={() => markGreetingSent(meeting.id)} style={{ padding: '8px 14px', background: '#f97316', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '11px', cursor: 'pointer' }}>✉️ Greeting</button>
+                      )}
+                      {meeting.greetingSent && (
+                        <span style={{ padding: '8px 14px', background: 'rgba(34, 197, 94, 0.2)', borderRadius: '6px', color: '#22c55e', fontSize: '11px' }}>✓ Greeted</span>
+                      )}
+                      <button onClick={() => deleteMeeting(meeting.id)} style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.15)', border: 'none', borderRadius: '6px', color: '#ef4444', fontSize: '11px', cursor: 'pointer' }}>🗑️</button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TASKS */}
+        {activeTab === 'tasks' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px' }}>
+              <h2 style={{ margin: 0, color: '#d4af37', fontSize: '22px' }}>📋 Tasks</h2>
+              <button onClick={() => setShowAddTask(true)} style={styles.button}>+ Add Task</button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px' }}>
+              {/* Pending */}
+              <div>
+                <h3 style={{ color: '#f97316', marginBottom: '15px', fontSize: '14px' }}>📌 PENDING ({tasks.filter(t => t.status === 'pending').length})</h3>
+                {tasks.filter(t => t.status === 'pending').map(task => (
+                  <div key={task.id} style={{ ...styles.card, marginBottom: '12px', padding: '18px', borderLeft: '3px solid #f97316' }}>
+                    <div style={{ fontWeight: '600', marginBottom: '8px' }}>{task.title}</div>
+                    {task.description && <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>{task.description}</div>}
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '10px' }}>
+                      👤 {task.assignedTo || 'Unassigned'} • 📅 {task.dueDate}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button onClick={() => updateTaskStatus(task.id, 'in-progress')} style={{ flex: 1, padding: '6px', background: '#eab308', border: 'none', borderRadius: '4px', color: '#000', fontSize: '10px', fontWeight: '600', cursor: 'pointer' }}>Start</button>
+                      <button onClick={() => deleteTask(task.id)} style={{ padding: '6px 10px', background: 'rgba(239, 68, 68, 0.2)', border: 'none', borderRadius: '4px', color: '#ef4444', fontSize: '10px', cursor: 'pointer' }}>🗑️</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* In Progress */}
+              <div>
+                <h3 style={{ color: '#eab308', marginBottom: '15px', fontSize: '14px' }}>⏳ IN PROGRESS ({tasks.filter(t => t.status === 'in-progress').length})</h3>
+                {tasks.filter(t => t.status === 'in-progress').map(task => (
+                  <div key={task.id} style={{ ...styles.card, marginBottom: '12px', padding: '18px', borderLeft: '3px solid #eab308' }}>
+                    <div style={{ fontWeight: '600', marginBottom: '8px' }}>{task.title}</div>
+                    {task.description && <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>{task.description}</div>}
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '10px' }}>
+                      👤 {task.assignedTo || 'Unassigned'} • 📅 {task.dueDate}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button onClick={() => updateTaskStatus(task.id, 'completed')} style={{ flex: 1, padding: '6px', background: '#22c55e', border: 'none', borderRadius: '4px', color: '#fff', fontSize: '10px', fontWeight: '600', cursor: 'pointer' }}>Complete</button>
+                      <button onClick={() => updateTaskStatus(task.id, 'pending')} style={{ padding: '6px 10px', background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '4px', color: '#94a3b8', fontSize: '10px', cursor: 'pointer' }}>←</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Completed */}
+              <div>
+                <h3 style={{ color: '#22c55e', marginBottom: '15px', fontSize: '14px' }}>✅ COMPLETED ({tasks.filter(t => t.status === 'completed').length})</h3>
+                {tasks.filter(t => t.status === 'completed').map(task => (
+                  <div key={task.id} style={{ ...styles.card, marginBottom: '12px', padding: '18px', borderLeft: '3px solid #22c55e', opacity: 0.7 }}>
+                    <div style={{ fontWeight: '600', marginBottom: '8px', textDecoration: 'line-through' }}>{task.title}</div>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                      👤 {task.assignedTo || 'Unassigned'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TEAM */}
+        {activeTab === 'team' && (
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '25px' }}>
+              {/* Team Tasks */}
+              <div style={styles.card}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                  <h3 style={{ margin: 0, color: '#d4af37', fontSize: '15px' }}>👥 Team Tasks</h3>
+                  <button onClick={() => setShowAddTask(true)} style={{ padding: '8px 14px', background: '#d4af37', border: 'none', borderRadius: '6px', color: '#000', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>+ Assign</button>
+                </div>
+
+                {settings.teamMembers.map(member => {
+                  const memberTasks = tasks.filter(t => t.assignedTo === member && t.status !== 'completed');
+                  return (
+                    <div key={member} style={{ marginBottom: '15px', padding: '15px', background: 'rgba(0,0,0,0.2)', borderRadius: '10px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <span style={{ fontWeight: '600', color: '#e2e8f0' }}>👤 {member}</span>
+                        <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '11px', background: memberTasks.length > 0 ? 'rgba(234, 179, 8, 0.2)' : 'rgba(34, 197, 94, 0.2)', color: memberTasks.length > 0 ? '#eab308' : '#22c55e' }}>
+                          {memberTasks.length} tasks
+                        </span>
+                      </div>
+                      {memberTasks.length === 0 ? (
+                        <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>No pending tasks</p>
+                      ) : (
+                        memberTasks.slice(0, 2).map(t => (
+                          <div key={t.id} style={{ fontSize: '12px', color: '#94a3b8', padding: '5px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                            • {t.title}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Info Requests */}
+              <div style={styles.card}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                  <h3 style={{ margin: 0, color: '#a78bfa', fontSize: '15px' }}>🔍 Info Requests</h3>
+                  <button onClick={() => setShowInfoRequest(true)} style={{ padding: '8px 14px', background: '#a78bfa', border: 'none', borderRadius: '6px', color: '#000', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>+ Request</button>
+                </div>
+
+                {infoRequests.length === 0 ? (
+                  <p style={{ color: '#64748b', textAlign: 'center', padding: '30px' }}>No info requests</p>
+                ) : (
+                  infoRequests.map(request => (
+                    <div key={request.id} style={{
+                      padding: '15px',
+                      background: request.status === 'resolved' ? 'rgba(34, 197, 94, 0.08)' : 'rgba(167, 139, 250, 0.08)',
+                      borderRadius: '10px',
+                      marginBottom: '12px',
+                      border: '1px solid ' + (request.status === 'resolved' ? 'rgba(34, 197, 94, 0.2)' : 'rgba(167, 139, 250, 0.2)'),
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <div>
+                          <div style={{ fontWeight: '600', color: '#a78bfa', marginBottom: '5px' }}>{request.person}</div>
+                          <div style={{ fontSize: '13px', color: '#94a3b8' }}>{request.details}</div>
+                          <span style={{ fontSize: '10px', padding: '2px 8px', background: request.urgency === 'Urgent' ? 'rgba(239,68,68,0.2)' : 'rgba(100,116,139,0.2)', color: request.urgency === 'Urgent' ? '#ef4444' : '#94a3b8', borderRadius: '4px', marginTop: '8px', display: 'inline-block' }}>{request.urgency}</span>
+                        </div>
+                        {request.status === 'pending' && (
+                          <button onClick={() => resolveInfo(request.id)} style={{ padding: '8px 14px', background: '#22c55e', border: 'none', borderRadius: '6px', color: '#fff', fontSize: '11px', fontWeight: '600', cursor: 'pointer' }}>✓ Done</button>
+                        )}
+                        {request.status === 'resolved' && (
+                          <span style={{ padding: '8px 14px', background: 'rgba(34, 197, 94, 0.2)', borderRadius: '6px', color: '#22c55e', fontSize: '11px' }}>✓ Resolved</span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MODALS */}
+      {showAddMeeting && (
+        <div style={styles.modal}>
+          <div style={{ ...styles.modalContent, border: '1px solid rgba(212, 175, 55, 0.3)' }}>
+            <h3 style={{ margin: '0 0 25px', color: '#d4af37', fontSize: '18px' }}>🤝 Add Meeting</h3>
+            
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>CLIENT NAME *</label>
+              <input type="text" value={newMeeting.client} onChange={(e) => setNewMeeting({...newMeeting, client: e.target.value})} placeholder="Enter client name" style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>COMPANY</label>
+              <input type="text" value={newMeeting.company} onChange={(e) => setNewMeeting({...newMeeting, company: e.target.value})} placeholder="Company name" style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>DATE *</label>
+                <input type="date" value={newMeeting.date} onChange={(e) => setNewMeeting({...newMeeting, date: e.target.value})} style={{ ...styles.input, marginTop: 0 }} />
+              </div>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>TIME</label>
+                <input type="time" value={newMeeting.time} onChange={(e) => setNewMeeting({...newMeeting, time: e.target.value})} style={{ ...styles.input, marginTop: 0 }} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '15px', marginBottom: '15px' }}>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>TYPE</label>
+                <select value={newMeeting.type} onChange={(e) => setNewMeeting({...newMeeting, type: e.target.value})} style={{ ...styles.input, marginTop: 0 }}>
+                  <option>Client Meeting</option>
+                  <option>Sales Call</option>
+                  <option>Follow-up</option>
+                  <option>Networking</option>
+                  <option>Presentation</option>
+                  <option>Demo</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>CHANNEL</label>
+                <select value={newMeeting.channel} onChange={(e) => setNewMeeting({...newMeeting, channel: e.target.value})} style={{ ...styles.input, marginTop: 0 }}>
+                  <option>In-Person</option>
+                  <option>LinkedIn</option>
+                  <option>WhatsApp</option>
+                  <option>Email</option>
+                  <option>Phone</option>
+                  <option>Video Call</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>PRIORITY</label>
+                <select value={newMeeting.priority} onChange={(e) => setNewMeeting({...newMeeting, priority: e.target.value})} style={{ ...styles.input, marginTop: 0 }}>
+                  <option>High</option>
+                  <option>Medium</option>
+                  <option>Low</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>NOTES</label>
+              <textarea value={newMeeting.notes} onChange={(e) => setNewMeeting({...newMeeting, notes: e.target.value})} placeholder="Meeting notes..." style={{ ...styles.input, marginTop: 0, minHeight: '60px' }} />
+            </div>
+
+            <div style={{ marginBottom: '25px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>FOLLOW-UP ACTION</label>
+              <input type="text" value={newMeeting.followUp} onChange={(e) => setNewMeeting({...newMeeting, followUp: e.target.value})} placeholder="What's the next step?" style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+
+            <div style={{ display: 'flex', gap: '15px' }}>
+              <button onClick={() => setShowAddMeeting(false)} style={{ flex: 1, padding: '14px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#94a3b8', cursor: 'pointer', fontSize: '14px' }}>Cancel</button>
+              <button onClick={addMeeting} style={{ flex: 1, ...styles.button }}>Add Meeting</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showAddTask && (
+        <div style={styles.modal}>
+          <div style={{ ...styles.modalContent, border: '1px solid rgba(234, 179, 8, 0.3)' }}>
+            <h3 style={{ margin: '0 0 25px', color: '#eab308', fontSize: '18px' }}>📋 Add Task</h3>
+            
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>TASK TITLE *</label>
+              <input type="text" value={newTask.title} onChange={(e) => setNewTask({...newTask, title: e.target.value})} placeholder="What needs to be done?" style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>DESCRIPTION</label>
+              <textarea value={newTask.description} onChange={(e) => setNewTask({...newTask, description: e.target.value})} placeholder="Task details..." style={{ ...styles.input, marginTop: 0, minHeight: '70px' }} />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '15px', marginBottom: '25px' }}>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>ASSIGN TO</label>
+                <select value={newTask.assignedTo} onChange={(e) => setNewTask({...newTask, assignedTo: e.target.value})} style={{ ...styles.input, marginTop: 0 }}>
+                  <option value="">Select...</option>
+                  {settings.teamMembers.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>PRIORITY</label>
+                <select value={newTask.priority} onChange={(e) => setNewTask({...newTask, priority: e.target.value})} style={{ ...styles.input, marginTop: 0 }}>
+                  <option>High</option>
+                  <option>Medium</option>
+                  <option>Low</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>DUE DATE</label>
+                <input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({...newTask, dueDate: e.target.value})} style={{ ...styles.input, marginTop: 0 }} />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '15px' }}>
+              <button onClick={() => setShowAddTask(false)} style={{ flex: 1, padding: '14px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#94a3b8', cursor: 'pointer', fontSize: '14px' }}>Cancel</button>
+              <button onClick={addTask} style={{ flex: 1, padding: '14px', background: '#eab308', border: 'none', borderRadius: '8px', color: '#000', fontWeight: '600', cursor: 'pointer', fontSize: '14px' }}>Add Task</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showInfoRequest && (
+        <div style={styles.modal}>
+          <div style={{ ...styles.modalContent, border: '1px solid rgba(167, 139, 250, 0.3)' }}>
+            <h3 style={{ margin: '0 0 25px', color: '#a78bfa', fontSize: '18px' }}>🔍 Request Information</h3>
+            
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>PERSON NAME *</label>
+              <input type="text" value={newInfoRequest.person} onChange={(e) => setNewInfoRequest({...newInfoRequest, person: e.target.value})} placeholder="Whose info do you need?" style={{ ...styles.input, marginTop: 0 }} />
+            </div>
+
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>DETAILS NEEDED *</label>
+              <textarea value={newInfoRequest.details} onChange={(e) => setNewInfoRequest({...newInfoRequest, details: e.target.value})} placeholder="What information do you need? (address, phone, email, etc.)" style={{ ...styles.input, marginTop: 0, minHeight: '80px' }} />
+            </div>
+
+            <div style={{ marginBottom: '25px' }}>
+              <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '5px' }}>URGENCY</label>
+              <select value={newInfoRequest.urgency} onChange={(e) => setNewInfoRequest({...newInfoRequest, urgency: e.target.value})} style={{ ...styles.input, marginTop: 0 }}>
+                <option>Normal</option>
+                <option>Urgent</option>
+                <option>Low</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', gap: '15px' }}>
+              <button onClick={() => setShowInfoRequest(false)} style={{ flex: 1, padding: '14px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#94a3b8', cursor: 'pointer', fontSize: '14px' }}>Cancel</button>
+              <button onClick={addInfoReq} style={{ flex: 1, padding: '14px', background: '#a78bfa', border: 'none', borderRadius: '8px', color: '#000', fontWeight: '600', cursor: 'pointer', fontSize: '14px' }}>Submit Request</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showAdminPanel && <AdminPanel />}
+    </div>
+  );
+};
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+    </script>
+</body>
+</html>
